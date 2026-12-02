@@ -85,7 +85,7 @@ def main() -> int:
     with urllib.request.urlopen(req, timeout=15):
         pass
 
-    # 2. List tools
+    # 2. List tools and verify all 19 tools + ToolAnnotations
     _, _, tools_res = post_mcp(
         MCP_URL,
         token,
@@ -93,7 +93,36 @@ def main() -> int:
         sid,
     )
     tools = tools_res["result"]["tools"]
-    print(f"[PASS] tools/list ({len(tools)} tools available)")
+    expected_tools = {
+        "search_activities",
+        "get_activity_details",
+        "download_activity_file",
+        "get_activity_summary_range",
+        "get_activity_types",
+        "get_sleep",
+        "get_hrv",
+        "get_body_battery",
+        "get_stress",
+        "get_heart_rate",
+        "get_spo2",
+        "get_fitness_metrics",
+        "get_weight",
+        "get_daily_summary",
+        "get_steps_and_hydration",
+        "get_nutrition_logs",
+        "get_user_profile",
+        "get_menstrual_cycle",
+        "get_period_summary",
+    }
+    found_names = {t["name"] for t in tools}
+    assert found_names == expected_tools, f"Tool mismatch: missing={expected_tools - found_names}, extra={found_names - expected_tools}"
+    for t in tools:
+        ann = t.get("annotations") or {}
+        assert ann.get("readOnlyHint") is True, f"{t['name']} missing readOnlyHint=True: {ann}"
+        assert ann.get("destructiveHint") is False, f"{t['name']} missing destructiveHint=False: {ann}"
+        assert ann.get("idempotentHint") is True, f"{t['name']} missing idempotentHint=True: {ann}"
+        assert ann.get("openWorldHint") is True, f"{t['name']} missing openWorldHint=True: {ann}"
+    print(f"[PASS] tools/list ({len(tools)} tools, all read-only annotations verified)")
 
     # 3. Fetch latest activity ID dynamically
     _, _, act_res = post_mcp(
@@ -113,16 +142,28 @@ def main() -> int:
         latest_id = str(json.loads(act_content[0]["text"]).get("activityId"))
     print(f"[PASS] search_activities(limit=1) -> activityId={latest_id}")
 
-    # 4. Run AI-agent scenarios
+    # 4. Run AI-agent scenarios covering all remaining tools
     agent_calls: list[tuple[str, dict]] = [
+        ("get_activity_summary_range", {"from_date": week_ago, "until_date": today.isoformat()}),
+        ("get_activity_types", {}),
         ("get_body_battery", {"start_date": yesterday, "end_date": yesterday, "summary": True}),
         ("get_stress", {"start_date": yesterday, "end_date": yesterday}),
         ("get_sleep", {"calendar_date": yesterday, "summary": True}),
+        ("get_hrv", {"calendar_date": yesterday}),
         ("get_heart_rate", {"calendar_date": yesterday}),
+        ("get_spo2", {"calendar_date": yesterday}),
+        ("get_fitness_metrics", {"start_date": week_ago, "end_date": today.isoformat(), "calendar_date": yesterday}),
+        ("get_weight", {"start_date": week_ago, "end_date": today.isoformat()}),
+        ("get_daily_summary", {"calendar_date": yesterday}),
+        ("get_steps_and_hydration", {"start_date": week_ago, "end_date": today.isoformat()}),
+        ("get_nutrition_logs", {"date": yesterday}),
+        ("get_user_profile", {}),
+        ("get_menstrual_cycle", {"calendar_date": yesterday}),
         ("get_period_summary", {"start_date": week_ago, "end_date": today.isoformat()}),
     ]
     if latest_id:
         agent_calls.insert(0, ("get_activity_details", {"activity_id": latest_id, "summary": True}))
+        agent_calls.insert(1, ("download_activity_file", {"activity_id": latest_id}))
 
     failures = 0
     for idx, (tool_name, args) in enumerate(agent_calls, start=4):

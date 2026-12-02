@@ -5,6 +5,7 @@ A lean, production-ready **Model Context Protocol (MCP)** server for the [Garmin
 ## Features
 
 - **19 MCP Tools** covering activities, sleep, HRV, Body Battery, stress, heart rate, SpO2, VO2 Max, fitness age, weight, daily summaries, steps, hydration, nutrition, user profile, menstrual cycle, and `get_period_summary` aggregations.
+- **Explicit MCP `ToolAnnotations`**: All 19 tools declare `readOnlyHint=True`, `destructiveHint=False`, `idempotentHint=True`, and `openWorldHint=True`.
 - **OAuth2 Token Management**: Automatically exchanges a Garmin Personal API Key for an `access_token` (`GarminTokenManager`) and refreshes it on expiry or `401`.
 - **Token-Efficient Payloads**: Heavy endpoints (`get_activity_details`, `get_sleep`, `get_body_battery`, `get_heart_rate`) default to `summary=True` to strip large time-series arrays while keeping `summary=False` available for raw data.
 - **Over-Requesting & Rate-Limit Protection**:
@@ -21,6 +22,7 @@ garmin-mcp-server/
 ├── Dockerfile              # Container image for Cloud Run
 ├── .dockerignore           # Files excluded from Docker build
 ├── DEPLOY.md               # IAM setup and Cloud Run deployment guide
+├── LICENSE                 # MIT License
 └── test_agent_requests.py  # End-to-end AI agent simulation tests
 ```
 

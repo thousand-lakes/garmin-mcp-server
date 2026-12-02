@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ToolAnnotations
 from starlette.applications import Starlette
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
@@ -24,6 +25,13 @@ MCP_AUTH_TOKEN = os.environ["MCP_AUTH_TOKEN"].strip()
 mcp = FastMCP(
     "Garmin Connect Personal",
     transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+)
+
+READ_ONLY_ANNOTATIONS = ToolAnnotations(
+    readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=True,
 )
 
 
@@ -108,7 +116,7 @@ def _set_cached(key: tuple[str, tuple[tuple[str, str], ...]], data: Any, ttl: in
         _response_cache.popitem(last=False)
 
 
-async def garmin_get(path: str, params: dict[str, Any] | None = None) -> Any:
+async def garmin_get(path: str, params: dict[str, Any] | None = None, accept: str = "application/json") -> Any:
     """Shared HTTP client for Garmin Personal API with TTL cache, concurrency cap, and retries."""
     clean_params = {k: v for k, v in (params or {}).items() if v is not None}
     cache_key = (path, tuple(sorted((k, str(v)) for k, v in clean_params.items())))
@@ -127,7 +135,7 @@ async def garmin_get(path: str, params: dict[str, Any] | None = None) -> Any:
                 token = await token_manager.get_token(client)
                 headers = {
                     "Authorization": f"Bearer {token}",
-                    "Accept": "application/json",
+                    "Accept": accept,
                 }
                 resp = await client.get(path, headers=headers, params=clean_params)
 
@@ -195,7 +203,7 @@ def _summarize_body_battery_entry(entry: dict[str, Any]) -> dict[str, Any]:
 # 1. ACTIVITIES
 # =====================================================================
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def search_activities(
     start: int = 0,
     limit: int = 20,
@@ -216,7 +224,7 @@ async def search_activities(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_activity_details(
     activity_id: str,
     include_workouts: bool = False,
@@ -249,19 +257,19 @@ async def get_activity_details(
     return result
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def download_activity_file(activity_id: str) -> Any:
     """Download the original activity file (FIT/TCX/GPX) and return its metadata and byte size."""
-    return await garmin_get(f"/download-service/files/activity/{activity_id}")
+    return await garmin_get(f"/download-service/files/activity/{activity_id}", accept="*/*")
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_activity_summary_range(from_date: str, until_date: str) -> Any:
     """Get activity summary statistics for a date range (YYYY-MM-DD)."""
     return await garmin_get(f"/wellnessactivity-service/activity/summary/range/{from_date}/{until_date}")
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_activity_types() -> Any:
     """List all supported activity types in Garmin Connect."""
     return await garmin_get("/activity-service/activity/activityTypes/simple")
@@ -271,7 +279,7 @@ async def get_activity_types() -> Any:
 # 2. SLEEP
 # =====================================================================
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_sleep(
     calendar_date: str | None = None,
     start_date: str | None = None,
@@ -297,7 +305,7 @@ async def get_sleep(
 # 3. HRV, BODY BATTERY, STRESS
 # =====================================================================
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_hrv(
     calendar_date: str | None = None,
     from_date: str | None = None,
@@ -309,7 +317,7 @@ async def get_hrv(
     return await garmin_get(f"/hrv-service/hrv/{calendar_date}")
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_body_battery(start_date: str, end_date: str, summary: bool = True) -> Any:
     """Get daily Body Battery reports (charged, drained, min/max, feedback) for a date range (YYYY-MM-DD)."""
     data = await garmin_get(
@@ -323,7 +331,7 @@ async def get_body_battery(start_date: str, end_date: str, summary: bool = True)
     return data
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_stress(start_date: str, end_date: str) -> Any:
     """Get daily stress statistics for a date range (YYYY-MM-DD)."""
     return await garmin_get(f"/usersummary-service/stats/stress/daily/{start_date}/{end_date}")
@@ -333,7 +341,7 @@ async def get_stress(start_date: str, end_date: str) -> Any:
 # 4. HEART RATE & SPO2
 # =====================================================================
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_heart_rate(calendar_date: str, summary: bool = True) -> Any:
     """Get daily heart rate (including resting HR) and heart rate zones for a date (YYYY-MM-DD). Set summary=False for full raw payload."""
     daily = await garmin_get("/wellness-service/wellness/dailyHeartRate", {"date": calendar_date})
@@ -375,7 +383,7 @@ async def get_heart_rate(calendar_date: str, summary: bool = True) -> Any:
     return {"dailyHeartRate": compact_daily, "heartRateZones": compact_zones}
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_spo2(calendar_date: str) -> Any:
     """Get blood oxygen saturation (SpO2) and acclimation for a date (YYYY-MM-DD)."""
     return await garmin_get(f"/wellness-service/wellness/daily/spo2acclimation/{calendar_date}")
@@ -385,7 +393,7 @@ async def get_spo2(calendar_date: str) -> Any:
 # 5. VO2 MAX, FITNESS AGE, WEIGHT
 # =====================================================================
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_fitness_metrics(start_date: str, end_date: str, calendar_date: str | None = None) -> Any:
     """Get VO2 Max (maxMet) for a date range and optional Fitness Age for a calendar_date (YYYY-MM-DD)."""
     result: dict[str, Any] = {
@@ -396,7 +404,7 @@ async def get_fitness_metrics(start_date: str, end_date: str, calendar_date: str
     return result
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_weight(start_date: str, end_date: str, include_goals: bool = False) -> Any:
     """Get weight and body composition entries for a date range (YYYY-MM-DD), optionally including weight goals."""
     res: dict[str, Any] = {
@@ -412,7 +420,7 @@ async def get_weight(start_date: str, end_date: str, include_goals: bool = False
 # 6. DAILY SUMMARIES, STEPS, HYDRATION, NUTRITION
 # =====================================================================
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_daily_summary(
     calendar_date: str | None = None,
     start_date: str | None = None,
@@ -427,7 +435,7 @@ async def get_daily_summary(
     return await garmin_get("/usersummary-service/usersummary/daily", {"calendarDate": calendar_date})
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_steps_and_hydration(start_date: str, end_date: str) -> Any:
     """Get daily steps and hydration statistics for a date range (YYYY-MM-DD)."""
     return {
@@ -436,7 +444,7 @@ async def get_steps_and_hydration(start_date: str, end_date: str) -> Any:
     }
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_nutrition_logs(date: str) -> Any:
     """Get food/nutrition logs for a specific date (YYYY-MM-DD)."""
     return await garmin_get(f"/nutrition-service/food/logs/{date}")
@@ -446,13 +454,13 @@ async def get_nutrition_logs(date: str) -> Any:
 # 7. USER PROFILE & WOMEN'S HEALTH
 # =====================================================================
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_user_profile() -> Any:
     """Get Garmin Connect user profile settings."""
     return await garmin_get("/userprofile-service/userprofile/settings")
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_menstrual_cycle(calendar_date: str, detailed: bool = False) -> Any:
     """Get menstrual cycle summary or detailed day view for a date (YYYY-MM-DD)."""
     endpoint = "dayview" if detailed else "summary"
@@ -472,7 +480,7 @@ async def _safe_garmin_get(path: str, params: dict[str, Any] | None = None) -> A
         raise
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
 async def get_period_summary(start_date: str, end_date: str) -> Any:
     """Aggregate activity volume, sleep average, HRV, resting HR, and stress for a date range (YYYY-MM-DD)."""
     activities, sleep_data, hrv_data, stress_data = await asyncio.gather(
